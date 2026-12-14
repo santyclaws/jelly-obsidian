@@ -29,6 +29,8 @@ Each lands on its exact line in the real note, and the rest of your writing isn'
 
 **Never written into your vault**, whatever the server says: code blocks (```` ``` ````, `~~~`), Templater (`<% %>`), `dataviewjs` or inline `$=` queries, HTML tags, `obsidian://` or `javascript:` links. So even a hijacked or spoofed server can't add something that runs in your Obsidian.
 
+**The address must be `https://`.** Plain `http://` only works for an address on your home network (`192.168.x.x`, `10.x`, `172.16–31.x`, `100.64–127.x` (Tailscale), `localhost`, `*.local`): on the internet it would show your token and notes to anyone in between.
+
 
 **Your own setup works:**
 - **Daily notes:** Obsidian's Daily notes or the **Periodic Notes** plugin, with any folder and any date format. The plugin tells Jelly where each day's note is.
