@@ -7,7 +7,8 @@
  *      any other notes you pick: their headings and checkboxes, plus only the front matter, lines and sections you
  *      chose. Your journal prose never leaves Obsidian. ("Jelly: show what is sent" shows it for the open note.)
  *   2. Applies what Jelly changed — a ticked task, a step added to a project, a value you edited in Jelly, a meal or dose
- *      you logged in Jelly (daily notes, under your meals/meds headings; 0.3.4) — to the
+ *      you logged in Jelly (daily notes, under your meals/meds headings; 0.3.4), what you wrote in Jelly's Journal (at the
+ *      end of that day's note, under "## Journal", if you turned it on in Jelly; 0.3.6) — to the
  *      exact line in your real note, keeping everything else. If a change can't be placed exactly, it waits.
  * Works with Obsidian's Daily notes or the Periodic Notes plugin, any folder and date format, any list style.
  */
@@ -210,6 +211,29 @@ function insertable(line, above, ctx) {
   const todo = String(ctx.todo || '').toLowerCase().replace(/^#+\s*/, '').trim();
   return heading === 'tasks' || (!!todo && heading === todo) || (!todo && !ctx.project);
 }
+// 0.3.6 (gg, 14 Dec 2026): what you wrote in a daily note in Jelly's Journal, when you turned that on in Jelly → Settings →
+// Obsidian. Appended at the END of the same day's note, under "## Journal" (added once), never anywhere else; a line the
+// note already has isn't added again; nothing in the note is changed or removed. Each line passes the same unsafe()
+// filter as everything else Jelly writes (no code blocks, templates, HTML, scripts or remote images).
+const JOURNAL_HEADING = '## Journal';
+/** -> { text, added, dropped }: `local` (null = no note yet) with the journal lines appended. */
+function journalAppend(local, lines) {
+  const now = local == null ? '' : String(local), eol = now.includes('\r\n') ? '\r\n' : '\n';
+  const have = new Set(now.split(/\r?\n/).map(l => l.trim()).filter(Boolean)), add = [];
+  let dropped = 0;
+  for (const raw of Array.isArray(lines) ? lines : []) {
+    const l = String(raw).replace(/\s+$/, '');
+    if (!l.trim()) { if (add.length && add[add.length - 1] !== '') add.push(''); continue; }
+    if (unsafe(l) || /^#{1,6}\s+journal\s*$/i.test(l)) { dropped++; continue; }
+    if (!have.has(l.trim())) { add.push(l); have.add(l.trim()); }
+  }
+  while (add.length && add[add.length - 1] === '') add.pop();
+  if (!add.length) return { text: now, added: 0, dropped };
+  const head = now.split(/\r?\n/).some(l => l.trim().toLowerCase() === JOURNAL_HEADING.toLowerCase()) ? [] : [JOURNAL_HEADING, ''];
+  const sep = !now ? '' : now.endsWith('\n') ? (head.length ? eol : '') : eol + (head.length ? eol : '');
+  return { text: now + sep + [...head, ...add].join(eol) + eol, added: add.filter(Boolean).length, dropped };
+}
+
 /**
  * Jelly's edit to a note it already has (base -> jelly), cut down to what Jelly may do: ticks, person values, new to-do
  * lines. Jelly never removes a line, so a removed one stays. { text, dropped } — text null if it's too big to check.
@@ -403,6 +427,7 @@ class JellyPlugin extends Plugin {
         await this.call('POST', '/obsidian/ack', { path: p, content: v });
         this.sent[p] = hash(v);
       }
+      if (this.jelly && this.jelly.journal === true) applied += await this.takeJournal(folder, format);
       await this.save();
       const left = refused ? `${refused} line${refused === 1 ? '' : 's'} from Jelly left out (only ticks and new to-dos are written into your notes)` : '';
       if (loud) new Notice(`Jelly: ${files.length} note${files.length === 1 ? '' : 's'} sent${applied ? `, ${applied} updated from Jelly` : ''}${waiting ? `, ${waiting} waiting (edited here at the same time — will retry)` : ''}${left ? `, ${left}` : ''}.`);
@@ -412,6 +437,30 @@ class JellyPlugin extends Plugin {
       }
     } catch (e) { if (loud || (e.address && !this.warnedAddress)) { if (e.address) this.warnedAddress = true; new Notice(`Jelly: ${e.message}`); } }
     finally { this.busy = false; }
+  }
+  /** 0.3.6: the Journal's daily notes from Jelly, appended to the same days' notes here (journalAppend). -> notes changed */
+  async takeJournal(folder, format) {
+    const r = await this.call('GET', '/obsidian/journal');
+    let changed = 0;
+    for (const e of (r && Array.isArray(r.entries) ? r.entries : []).slice(0, 31)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(e.day || '')) || !Array.isArray(e.lines)) continue;
+      const p = normalizePath(`${folder ? folder + '/' : ''}${window.moment(e.day, 'YYYY-MM-DD').format(format)}.md`);
+      if (!p.endsWith('.md') || this.leftOut(p) || (folder && !p.startsWith(folder + '/'))) continue; // only in your daily notes folder, never one you left out
+      if (p.split('/').some(seg => !seg || seg === '..' || seg.startsWith('.'))) continue;
+      const f = this.app.vault.getAbstractFileByPath(p);
+      if (f && !(f instanceof TFile)) continue;
+      let added = 0;
+      if (f instanceof TFile) {
+        if (this.app.vault.process) await this.app.vault.process(f, t => { const j = journalAppend(t, e.lines); added = j.added; return j.text; }); // atomic with your typing
+        else { const j = journalAppend(await this.app.vault.read(f), e.lines); added = j.added; if (j.added) await this.app.vault.modify(f, j.text); }
+      } else {
+        const j = journalAppend(null, e.lines); added = j.added;
+        if (j.added) { const dir = p.split('/').slice(0, -1).join('/'); if (dir && !this.app.vault.getAbstractFileByPath(dir)) await this.app.vault.createFolder(dir).catch(() => {}); await this.app.vault.create(p, j.text); }
+      }
+      await this.call('POST', '/obsidian/journal/ack', { day: e.day, lines: e.lines }); // all of them: one left out as unsafe isn't offered again
+      if (added) changed++;
+    }
+    return changed;
   }
   /** Could this path be one of ours at all (daily notes outside the current window included)? */
   wantedEver(p) {
@@ -461,4 +510,4 @@ module.exports = JellyPlugin;
 module.exports.merge = merge; // for tests (server/test/obsidian.test.js)
 module.exports.view = view;
 module.exports.apply = apply;
-Object.assign(module.exports, { vet, vetNew, unsafe, addressProblem, localHost, mealFill, noteLine, frontFill }); // for tests (server/test/audit-ui-plugin.test.js)
+Object.assign(module.exports, { vet, vetNew, unsafe, addressProblem, localHost, mealFill, noteLine, frontFill, journalAppend }); // for tests (server/test/audit-ui-plugin.test.js)

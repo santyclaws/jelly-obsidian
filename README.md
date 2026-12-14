@@ -22,6 +22,7 @@ This plugin connects a person's Obsidian vault to their own Jelly.
 - new `- [ ] ` steps, under a project's `## Tasks` (or your to-do heading);
 - new project notes, only inside your projects folder;
 - a person's name, birthday or last contact, edited in Jelly (people notes you chose to send).
+- in a daily note, what you wrote in Jelly's Journal that day (0.3.6), only if you turned on "Journal entries go into your daily notes" in Jelly → Settings → Obsidian: added at the end of the note under `## Journal`, never anywhere else; a line already in the note isn't added again.
 - in a daily note, a meal or dose you logged in Jelly (0.3.4): an empty `Breakfast:` / `Lunch:` / `Dinner:` / `Snacks:` line filled in, or a `Lunch: soup at 13:00` line added under your meals/food heading, or `- Took 1 vitamin D at 08:00` under your meds/medications/supplements heading. Plain words only (no `[[links]]`), never a line that already has words, never anywhere else.
 
 Each lands on its exact line in the real note, and the rest of your writing isn't touched. Jelly never removes or rewrites a line. If you've edited that same line at the same moment, the change waits and is tried again.
@@ -54,6 +55,8 @@ Each lands on its exact line in the real note, and the rest of your writing isn'
 The plugin is also released to the public repo `santyclaws/jelly-obsidian`, so it installs from inside Obsidian with BRAT (from Obsidian's plugin list), with no GitHub token. After a change here, publish it there too: copy `main.js`, `manifest.json` and this README, bump `version` in `manifest.json`, commit, push, then `gh release create <version> main.js manifest.json --repo santyclaws/jelly-obsidian`. BRAT updates the devices.
 
 ## Version
+
+0.3.6 (2026-12-14): the Journal. When you turn it on in Jelly, what you write in a Jelly daily note is appended to the end of the same day's note under `## Journal`. Only added, never changed or removed.
 
 0.3.5 (2026-11-15): mood and energy you log in Jelly fill an empty `mood:` / `energy:` line in that day's daily note (a number from 1 to 10; never a line that already has a value). Jelly → Insights → Options can switch writing to the note off.
 
